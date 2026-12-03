@@ -10,6 +10,8 @@ The project is a research implementation. Current results support narrow,
 corpus-dependent observations; they do not establish general superiority over
 flat BPE, Unigram or byte-level modeling. M0–M4 have reproducible CPU evidence. M5 CUDA overfit diagnostics passed on an NVIDIA L4. The first real A/C Transformer pilot reached all 2,000 A updates and validation, then stopped at a reproducible FP64 domain-aggregation check before C started. The session was released; the single allocation is consumed, and there is no paired comparison. See the [pilot attempt report](experiments/m5-gpu/provenance/m5-a-c-pilot-20261009T134013Z/PILOT_ATTEMPT.md).
 
+The public experimental workspace also includes [M6 checkpoint recovery](docs/milestones/M6.md) and [M7/M8 corpus and tokenizer tools](docs/milestones/M7-M8.md). These are separate from the root tokenizer workspace; no new training corpus or model weights are bundled.
+
 ## Research motivation
 
 A conventional flat BPE vocabulary assigns every learned token one global ID.

@@ -3,6 +3,7 @@ pub mod corpus;
 pub mod data;
 pub mod domains;
 pub mod extended;
+pub mod m8;
 pub mod model;
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 pub fn hash(bytes: &[u8]) -> String {
