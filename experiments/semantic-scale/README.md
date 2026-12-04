@@ -21,7 +21,7 @@ learning/generalization from semantic annotations is established.
 | L4 + Google Drive | **Not yet verified on a real runtime for this notebook.** | Do not treat 100M/1B presets or capacity estimates as performance results. |
 
 The [CPU workflow](../../.github/workflows/semantic-packs.yml) runs without
-secrets, datasets, a Drive mount or GPU allocation. For a live acceptance check,
+secrets, external datasets, a Drive mount or GPU allocation. For a live acceptance check,
 start with the tiny preset on an L4, capture the preflight result and a verified
 completed backup, then restore into a fresh runtime and confirm the optimizer
 and metric steps continue without gaps. Keep live logs and storage identifiers

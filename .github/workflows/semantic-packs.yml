@@ -6,6 +6,7 @@ on:
       - '.github/workflows/semantic-packs.yml'
       - 'Cargo.*'
       - 'crates/**'
+      - 'fixtures/semantic-v1/**'
       - 'experiments/semantic-scale/**'
       - 'notebooks/PackTok_Semantic_Scale_Colab.ipynb'
   push:
@@ -14,6 +15,7 @@ on:
       - '.github/workflows/semantic-packs.yml'
       - 'Cargo.*'
       - 'crates/**'
+      - 'fixtures/semantic-v1/**'
       - 'experiments/semantic-scale/**'
       - 'notebooks/PackTok_Semantic_Scale_Colab.ipynb'
   workflow_dispatch:
