@@ -12,9 +12,10 @@ the four SHA-256 manifest entries, pinned historical and M5 configuration hashes
 the M6 source and original-output provenance, shell LF endings, and protected
 checkout bytes against the Git index. Three verifier tests check rejection of
 changed artifacts, changed source data and a missing manifest entry. A mismatch
-fails the job. CI does not
-rewrite expected hashes, upload datasets, allocate a GPU, or launch a research
-training run. The normal unit tests include small CPU model correctness fixtures.
+fails the job. The hosted M5 checks are limited to static verification and
+small CPU correctness fixtures. They do not download training corpora, execute
+the frozen-sequence test, upload datasets, allocate a GPU, or launch a research
+training run. Research runs still follow the separate M5 execution policy.
 
 The historical M5 integration test is ignored in the ordinary suite: the CI
 summary explicitly reports it as **not executed**. The external original
@@ -23,8 +24,6 @@ establish that historical test passed in the runner. To reproduce the commands,
 use the exact toolchains and invocations in the workflow, plus `python
 tools/ci/verify_research.py`; add `--check-checkout` in a clean checkout where
 the protected changes are present in the index.
-
-Hosted runner results remain unverified until the workflow runs.
 
 Root CPU workspace, from repository root:
 
