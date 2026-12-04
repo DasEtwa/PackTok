@@ -398,8 +398,17 @@ fn historical_pilot_images_restore_on_cpu() -> Result<()> {
             seed: 20261008,
         };
         let mut model = Transformer::new(Default::default(), 19, &Device::Cpu)?;
-        let (opt, step, cursor, rng) =
-            ResumableAdamW::load_checkpoint(&mut model, &identity, &path)?;
+        let (opt, step, cursor, rng) = ResumableAdamW::load_checkpoint(
+            &mut model,
+            &identity,
+            &AdamWConfig {
+                total_steps: 2000,
+                warmup_steps: 0,
+                decay: "constant".into(),
+                ..Default::default()
+            },
+            &path,
+        )?;
         assert_eq!((opt.step_count(), step, cursor), (2000, 2000, 4096000));
         let mut expected = Rng::new(identity.seed ^ 0xa341316c9e3779b9);
         for _ in 0..2000 * 8 {
