@@ -9,7 +9,7 @@ on:
       - 'experiments/semantic-scale/**'
       - 'notebooks/PackTok_Semantic_Scale_Colab.ipynb'
   push:
-    branches: [main]
+    branches: [main, feat/semantic-packs-v1]
     paths:
       - '.github/workflows/semantic-packs.yml'
       - 'Cargo.*'
@@ -17,6 +17,12 @@ on:
       - 'experiments/semantic-scale/**'
       - 'notebooks/PackTok_Semantic_Scale_Colab.ipynb'
   workflow_dispatch:
+
+# A branch push also validates the first introduction of this workflow. If
+# GitHub schedules a pull-request run too, keep only the latest revision.
+concurrency:
+  group: semantic-packs-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
