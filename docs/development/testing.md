@@ -140,7 +140,7 @@ the historical pair.
 ## Current corpus and recovery workspace
 
 
-Use Rust 1.100.0 for the M6 recovery and M7/M8 corpus code in the separate M5 workspace. These are CPU checks; they do not train on a GPU:
+CI pins the separate M5 workspace to Rust 1.99.0. The M6 recovery and M7/M8 corpus code is also tested with Rust 1.100.0. These are CPU checks; they do not train on a GPU:
 
 ```sh
 cargo +1.100.0 test --locked --all-targets --manifest-path experiments/m5-gpu/Cargo.toml
