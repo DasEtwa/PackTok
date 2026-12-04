@@ -38,6 +38,8 @@ Choose an unused output path. See [CLI examples](docs/development/building.md) f
 
 The project distinguishes **tokenizer efficiency** (e.g. bytes per token) from **model quality** (held-out bits per byte) and **training speed** (tokens per second for a particular model and hardware). A gain in one does not establish a gain in another. The [M4 ablation](M4_ABLATION_BENCHMARK.md) separates tokenizer and model-head effects; the [M5 protocol](M5_GPU_TRANSFORMER.md) fixes the Transformer comparison. These corpus- and schedule-specific experiments do not establish that PackTok generally beats flat BPE.
 
+In the [five-seed M6 replication](experiments/m6/MULTI_SEED_RESULTS.md), the paired comparison used the same Transformer architecture and schedule for both tokenizers. See the [reported per-seed results and limits](experiments/m6/RESEARCH_FINDINGS.md) rather than interpreting a single run as a general ranking.
+
 For reproducible runs, keep input bytes, split assignments, tokenizer identities and model settings fixed. Large training data and model weights are not part of the quickstart. [Storage and recovery](docs/development/storage-and-recovery.md) explains the difference between weights-only and resumable artifacts.
 
 ## Test and contribute
@@ -50,4 +52,3 @@ cargo +1.100.0 test --locked --manifest-path experiments/m5-gpu/Cargo.toml
 The second command uses its own Rust toolchain (`rustup toolchain install 1.100.0 --profile minimal`). Historical tests that need external, hash-pinned files are separate from regular CPU tests; see [verification gates](docs/development/testing.md).
 
 PackTok is licensed under [Apache-2.0](LICENSE). Third-party sources retain their original notices. See [contributing](docs/development/contributing.md) before changing frozen inputs, formats or experiment results.
-
