@@ -18,6 +18,9 @@ commands, Git history, line endings and hashes.
 Milestones: [M0](milestones/M0.md) · [M1](milestones/M1.md) · [M2](milestones/M2.md) ·
 [M3](milestones/M3.md) · [M4](milestones/M4.md) · [M5](milestones/M5.md).
 
+Reference tooling: [recoverable checkpoints](milestones/M6.md) and
+[corpus preparation and indexed token streams](milestones/M7-M8.md).
+
 Architecture details: [tokenization](architecture/tokenization.md),
 [packs](architecture/packs.md), [formats](architecture/formats.md).
 

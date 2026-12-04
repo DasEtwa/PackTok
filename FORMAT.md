@@ -223,7 +223,7 @@ hashes bind staging files to their provenance. Checkpoints use standard Candle
 FP32 safetensors, externally bound to the frozen M5 config/source hash. There are
 two checkpoint kinds. The preflight runner (`runner.rs`) writes weights-only files
 with exactly one tensor per model variable; `Transformer::load` and the CPU
-`recover_weights` example read only this kind. The extended/pilot runner writes
+`recover_weights` example read this kind. The extended/pilot runner writes
 resumable checkpoints through `ResumableAdamW::save_checkpoint` (`resume.rs`):
 3N tensors named `model.*`, `adamw.m.*` and `adamw.v.*`, plus JSON metadata in
 the safetensors header (format, model config, input identity, optimizer/training
@@ -232,3 +232,8 @@ step, sample cursor, RNG state, schedule and a tensor-state SHA-256).
 while `Transformer::load` and `recover_weights` also accept 3N resumable
 checkpoints for weight-only loading. See M5_GPU_TRANSFORMER.md and
 experiments/m5-gpu/provenance/CPU_PREPARATION.md.
+
+The M6
+training image uses the separate `PKTRN002` magic and a SHA-256 trailer. Its
+byte layout, compatibility checks, journal binding and publication protocol
+are specified in [M6](docs/milestones/M6.md).
