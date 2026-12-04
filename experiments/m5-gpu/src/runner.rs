@@ -176,7 +176,7 @@ fn save_checkpoint(model: &Transformer, path: &Path) -> Result<()> {
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
-    crate::sync_dir(parent)?;
+    crate::sync_directory(parent)?;
     Ok(())
 }
 pub fn preflight(data: &Path, reference_path: &Path, out_dir: &Path) -> Result<()> {
@@ -619,7 +619,7 @@ pub fn train(
         save_checkpoint(&m, &latest)?;
     }
     fs::rename(&latest, &path)?;
-    crate::sync_dir(out)?;
+    crate::sync_directory(out)?;
     checkpoint_seconds += save_start.elapsed().as_secs_f64();
     let checkpoint_bytes = fs::metadata(&path)?.len();
     emit(

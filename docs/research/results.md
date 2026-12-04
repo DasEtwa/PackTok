@@ -170,12 +170,7 @@ experiment. Pilot checkpoints are resumable (weights, AdamW moments, step, RNG,
 cursor); weights-only files exist only for the preflight runner. A successful
 short Drive test does not prove multi-day OAuth validity.
 
-**Reproduction reference.** [Frozen Transformer protocol](../../M5_GPU_TRANSFORMER.md),
-[failure/accounting report](../../M5_GPU_BENCHMARK.md),
-[CPU preparation](../../experiments/m5-gpu/provenance/CPU_PREPARATION.md),
-[recovery evidence](../../experiments/m5-gpu/provenance/RECOVERY_STORAGE.md),
-[maintenance CPU checks](../maintenance/2026-10-08/REPORT.md).
-New GPU work must be a separate explicitly authorized task.
+**Reproduction reference.** [Frozen Transformer protocol](../../M5_GPU_TRANSFORMER.md), [failure/accounting history](../../M5_GPU_BENCHMARK.md), [complete result and provenance](../../experiments/m5-gpu/provenance/m5-a-c-pilot-20261009T154700Z/PILOT_RESULT.md), and [M6 tokenizer analysis/design](../../experiments/m6/RESEARCH_FINDINGS.md). Any new GPU experiment requires separate explicit authorization.
 
 The entries below are kept in chronological order as originally recorded; later
 entries supersede the status statements of earlier ones.

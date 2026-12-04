@@ -317,11 +317,16 @@ use held-out outcomes to change grouping, allocation, schedule or splits.
 
 ## 23. M5 operational safety (resource policy superseded by §24)
 
-Read M5_GPU_TRANSFORMER.md and M5_GPU_BENCHMARK.md before M5 changes/runs. Use only
-local WSL Ubuntu-24.04 for CPU work; do not use Ubuntu/MOOS. Always stop and verify
-the owned session immediately after GPU work/errors, before analysis/edits/replies.
-Never fall back silently to another accelerator. The earlier M5 conservation rule
-and fixed 20-minute preflight cap are superseded by Section 24 below.
+Read M5_GPU_TRANSFORMER.md and M5_GPU_BENCHMARK.md before M5 changes/runs.
+Use local WSL Ubuntu-24.04 for CPU research runs; do not use Ubuntu/MOOS.
+The read-only GitHub Actions workflow may run formatting, CPU lint and builds,
+small CPU correctness tests, and committed-artifact verification on hosted
+Ubuntu and Windows. This exception does not cover original-corpus acquisition,
+frozen-sequence tests, research training, or GPU allocation.
+Always stop and verify the owned session immediately after GPU work/errors,
+before analysis/edits/replies. Never fall back silently to another accelerator.
+Section 24 supersedes the earlier resource-selection rule and fixed preflight
+time cap; full multi-seed runs still require explicit measured-budget approval.
 
 ## 24. Compute Resource Selection Policy
 
