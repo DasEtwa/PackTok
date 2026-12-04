@@ -170,7 +170,7 @@ pub fn run(
         .map_err(|e| format!("M7 training lock: {e}"))?;
     let ck = out.join("training-v2");
     fs::create_dir_all(&ck)?;
-    File::open(out)?.sync_all()?;
+    packtok_m5::sync_directory(out)?;
     let log = out.join("metrics.jsonl");
     let initial = Transformer::new(spec.model.clone(), SEED, device)?;
     let train_probe = probe(dataset, Split::Train, &adapter)?;
@@ -200,7 +200,7 @@ pub fn run(
                 let mut to = File::create_new(archive)?;
                 io::copy(&mut File::open(&log)?, &mut to)?;
                 to.sync_all()?;
-                File::open(out)?.sync_all()?;
+                packtok_m5::sync_directory(out)?;
                 f.set_len(bytes)?;
                 f.sync_all()?;
             }
@@ -225,7 +225,7 @@ pub fn run(
         .create(pos.step == 0)
         .append(true)
         .open(&log)?;
-    File::open(out)?.sync_all()?;
+    packtok_m5::sync_directory(out)?;
     let initial_step = pos.step;
     let mut rng = Rng::from_state(pos.rng_state)?;
     let started = Instant::now();

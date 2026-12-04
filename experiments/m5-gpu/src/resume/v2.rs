@@ -513,7 +513,7 @@ impl ResumableAdamW {
         let destination = dir.join(filename(step));
         // link(2) atomically creates a name and refuses to replace an existing generation.
         fs::hard_link(&pending.0, &destination)?;
-        File::open(dir)?.sync_all()?;
+        crate::sync_directory(dir)?;
         Ok(destination)
     }
 

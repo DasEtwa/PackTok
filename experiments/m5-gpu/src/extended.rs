@@ -529,7 +529,7 @@ fn rewind_log(path: &Path, write: impl FnOnce(&mut fs::File) -> Result<()>) -> R
         path.with_extension(format!("jsonl.before-recovery-{nonce}")),
     )?;
     fs::rename(&temporary, path)?;
-    fs::File::open(parent)?.sync_all()?;
+    crate::sync_directory(parent)?;
     Ok(())
 }
 
@@ -579,7 +579,7 @@ fn save_report(path: &Path, report: &domains::Report) -> Result<()> {
     f.sync_all()?;
     drop(f);
     fs::rename(temporary, path)?;
-    fs::File::open(path.parent().ok_or("report parent")?)?.sync_all()?;
+    crate::sync_directory(path.parent().ok_or("report parent")?)?;
     Ok(())
 }
 fn match_input(
@@ -779,7 +779,7 @@ fn run_job(
             return Err("legacy checkpoint in v2 output directory".into());
         }
         fs::create_dir_all(&store)?;
-        fs::File::open(out)?.sync_all()?;
+        crate::sync_directory(out)?;
         v2::clear_abandoned_writes(&store)?;
         v2::latest(&store)?
     } else {
@@ -913,7 +913,7 @@ fn run_job(
         .create(true)
         .append(true)
         .open(&metrics)?;
-    fs::File::open(out)?.sync_all()?;
+    crate::sync_directory(out)?;
     emit(
         &mut log,
         serde_json::json!({"stage":"resume","variant":variant,"regime":regime,"seed":seed,
@@ -1344,8 +1344,12 @@ mod tests {
         Ok(())
     }
     #[test]
+    #[ignore = "requires the six frozen prepared-v2 sequences; see docs/development/testing.md"]
     fn frozen_configs_recheck_scientific_inputs_and_schedules() -> Result<()> {
-        let data = Path::new("data/prepared-v2");
+        let data_dir = std::env::var_os("PACKTOK_M5_PREPARED_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| "data/prepared-v2".into());
+        let data = data_dir.as_path();
         let pilot = ExtendedPlan::load(Path::new("configs/pilot-2k-v1.json"), data)?;
         assert_eq!(pilot.updates_per_model, 2000);
         assert_eq!(pilot.paired_seeds, vec![20261008]);

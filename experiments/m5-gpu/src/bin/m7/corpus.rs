@@ -88,7 +88,7 @@ fn work_directory(output: &Path) -> Result<PathBuf> {
 }
 
 pub fn publish(staging: &Path, output: &Path) -> Result<()> {
-    File::open(staging)?.sync_all()?;
+    packtok_m5::sync_directory(staging)?;
     if output.try_exists()? {
         return Err("output exists".into());
     }
@@ -97,7 +97,7 @@ pub fn publish(staging: &Path, output: &Path) -> Result<()> {
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
-    File::open(parent)?.sync_all()?;
+    packtok_m5::sync_directory(parent)?;
     Ok(())
 }
 
@@ -328,8 +328,11 @@ impl Drop for IndexFiles {
 
 pub fn build(catalog: &Path, cache: &Path, output: &Path, temp_root: Option<&Path>) -> Result<()> {
     let dir = stage(output)?;
-    fs::copy(catalog, dir.join("sources.json"))?;
-    File::open(dir.join("sources.json"))?.sync_all()?;
+    {
+        let mut copy = File::create_new(dir.join("sources.json"))?;
+        std::io::copy(&mut File::open(catalog)?, &mut copy)?;
+        copy.sync_all()?;
+    }
     let mut config = source::load(&dir.join("sources.json"))?;
     config
         .sources

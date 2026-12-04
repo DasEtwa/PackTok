@@ -235,7 +235,7 @@ fn fetch_with(
         return Err(error);
     }
     fs::hard_link(&part, &path)?;
-    File::open(cache)?.sync_all()?;
+    packtok_m5::sync_directory(cache)?;
     fs::remove_file(part)?;
     Ok(())
 }
