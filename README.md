@@ -147,3 +147,22 @@ correctness/performance improvement, document relevant facts, and pass the
 [verification gates](docs/development/testing.md). Read
 [contribution guidance](docs/development/contributing.md) and [AGENTS.md](AGENTS.md)
 before changing frozen experiments.
+
+## Optional semantic sidecars
+
+Annotate selected English/German expressions without changing BPE token IDs or
+the bytes returned by decoding:
+
+```sh
+cargo +1.85.0 run --locked -p packtok-cli -- semantic 'ong idk bro'
+```
+
+Ambiguous expressions may stay unresolved. See the [sidecar format and
+architecture](docs/architecture/semantic-packs-v1.md) and [measured annotation
+overhead](experiments/semantic-packs-v1/REPORT.md). These measurements do not
+establish better compression or model quality.
+
+To experiment with sidecars as model inputs, see the [separate training
+workspace](experiments/semantic-scale/README.md). Its [Colab notebook](notebooks/PackTok_Semantic_Scale_Colab.ipynb)
+targets a single NVIDIA L4. CPU checks exercise a tiny training run and restore;
+they do **not** validate CUDA execution, real Drive recovery or 1B throughput.
