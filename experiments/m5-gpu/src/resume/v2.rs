@@ -413,7 +413,10 @@ impl ResumableAdamW {
         p: Position,
         dir: &Path,
     ) -> Result<PathBuf> {
-        if !self.ready || p.step != self.step || self.config != spec.schedule {
+        if self.state != super::UpdateState::Complete
+            || p.step != self.step
+            || self.config != spec.schedule
+        {
             return Err("optimizer checkpoint mismatch".into());
         }
         let header = serde_json::to_vec(&Header::new(spec, model, p)?)?;
@@ -429,7 +432,7 @@ impl ResumableAdamW {
         p: Position,
         dir: &Path,
     ) -> Result<PathBuf> {
-        if !self.ready
+        if self.state != super::UpdateState::Complete
             || p.step != self.step
             || self.config != spec.schedule
             || self.first.len() != vars.len()
@@ -618,7 +621,7 @@ impl ResumableAdamW {
         }
         Ok((
             Self {
-                ready: true,
+                state: super::UpdateState::Complete,
                 config: schedule.clone(),
                 step,
                 first,

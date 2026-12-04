@@ -99,9 +99,17 @@ struct CheckpointMeta {
     schedule: AdamWConfig,
     state_sha256: String,
 }
+// An update rejected before mutation may be retried, but is not a publish boundary.
+// An error after mutation may leave partial state and requires a restore.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum UpdateState {
+    Complete,
+    Rejected,
+    Incomplete,
+}
+
 pub struct ResumableAdamW {
-    // Device errors can leave a partially applied update. Only a complete boundary may be saved.
-    ready: bool,
+    state: UpdateState,
     config: AdamWConfig,
     step: usize,
     first: BTreeMap<String, Tensor>,
@@ -150,7 +158,7 @@ impl ResumableAdamW {
             );
         }
         Ok(Self {
-            ready: true,
+            state: UpdateState::Complete,
             config,
             step: 0,
             first,
@@ -174,6 +182,10 @@ impl ResumableAdamW {
         vars: &BTreeMap<String, Var>,
         grads: &BTreeMap<String, Tensor>,
     ) -> Result<()> {
+        if self.state == UpdateState::Incomplete {
+            return Err("optimizer needs recovery after partial update".into());
+        }
+        self.state = UpdateState::Rejected;
         validate_named_vars(vars)?;
         if grads.len() != vars.len()
             || self.first.len() != vars.len()
@@ -201,9 +213,10 @@ impl ResumableAdamW {
         stage_all: bool,
         grad_for: impl Fn(&str, &Var) -> Option<&'a Tensor>,
     ) -> Result<()> {
-        if !self.ready {
+        if self.state == UpdateState::Incomplete {
             return Err("optimizer needs recovery after partial update".into());
         }
+        self.state = UpdateState::Rejected;
         let next_step = self.step.checked_add(1).ok_or("optimizer step overflow")?;
         if next_step > self.config.total_steps {
             return Err("optimizer exceeds frozen schedule length".into());
@@ -214,7 +227,7 @@ impl ResumableAdamW {
         let mut staged = Vec::new();
         let mut checks = Vec::new();
         if !stage_all {
-            self.ready = false;
+            self.state = UpdateState::Incomplete;
         }
         for (name, var) in vars {
             let grad = grad_for(name, var).ok_or("resumable AdamW missing gradient")?;
@@ -251,14 +264,14 @@ impl ResumableAdamW {
         {
             return Err("resumable AdamW nonfinite gradient or candidate state".into());
         }
-        self.ready = false;
+        self.state = UpdateState::Incomplete;
         for (name, var, next_m, next_v, next_weight) in staged {
             var.set(&next_weight)?;
             self.first.insert(name.clone(), next_m.detach());
             self.second.insert(name.clone(), next_v.detach());
         }
         self.step = next_step;
-        self.ready = true;
+        self.state = UpdateState::Complete;
         Ok(())
     }
 
@@ -271,7 +284,7 @@ impl ResumableAdamW {
         sample_cursor: u64,
         path: &Path,
     ) -> Result<()> {
-        if !self.ready || training_step != self.step || rng_state == 0 {
+        if self.state != UpdateState::Complete || training_step != self.step || rng_state == 0 {
             return Err("checkpoint cursor/optimizer state mismatch".into());
         }
         let model_vars = model.named_vars();
@@ -399,7 +412,7 @@ impl ResumableAdamW {
             var.set(&loaded[&format!("model.{name}")])?;
         }
         let opt = Self {
-            ready: true,
+            state: UpdateState::Complete,
             config: meta.schedule,
             step: meta.optimizer_step,
             first,
