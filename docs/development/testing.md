@@ -35,3 +35,20 @@ bash experiments/m5-gpu/scripts/test-transfer.sh
 [Maintenance evidence](../maintenance/2026-10-08/REPORT.md) records links,
 whitespace/security, artifact hashes and scoped self-review. CPU compilation
 of CUDA features is not evidence of GPU execution.
+
+## Current corpus and recovery workspace
+
+Use Rust 1.100.0 for the M6 recovery and M7/M8 corpus code in the separate M5 workspace. These are CPU checks; they do not train on a GPU:
+
+```sh
+cargo +1.100.0 test --locked --all-targets --manifest-path experiments/m5-gpu/Cargo.toml
+cargo +1.100.0 test --locked --all-targets --manifest-path experiments/m5-gpu/Cargo.toml --features checkpoint-ring
+```
+
+The frozen M5 sequence test checks six external files against their original hashes. A clean checkout intentionally does not ship them. To run it explicitly, set `PACKTOK_M5_PREPARED_DIR` to an absolute path containing the original prepared-v2 sequences and run:
+
+```sh
+cargo +1.100.0 test --locked --manifest-path experiments/m5-gpu/Cargo.toml --lib extended::tests::frozen_configs_recheck_scientific_inputs_and_schedules -- --ignored --exact
+```
+
+The synthetic checkpoint/restart and corruption tests remain in the regular suite. Directory flush errors propagate; a successful CPU test does not guarantee persistence through a power failure on every filesystem.
