@@ -1,0 +1,58 @@
+name: Semantic Packs CPU checks
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/semantic-packs.yml'
+      - 'Cargo.*'
+      - 'crates/**'
+      - 'experiments/semantic-scale/**'
+      - 'notebooks/PackTok_Semantic_Scale_Colab.ipynb'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/semantic-packs.yml'
+      - 'Cargo.*'
+      - 'crates/**'
+      - 'experiments/semantic-scale/**'
+      - 'notebooks/PackTok_Semantic_Scale_Colab.ipynb'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tokenizer:
+    name: Byte-level tokenizer and semantic sidecars
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.85.0 --profile minimal
+      - run: cargo +1.85.0 test --locked --workspace
+
+  scale:
+    name: Notebook and tiny CPU restore (no GPU)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      SCALE_MANIFEST: experiments/semantic-scale/Cargo.toml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.90.0 --profile minimal --component rustfmt --component clippy
+      - name: Check notebook cells and bootstrap tests
+        run: |
+          python3 experiments/semantic-scale/tools/check_notebook.py notebooks/PackTok_Semantic_Scale_Colab.ipynb
+          python3 -m unittest discover -s experiments/semantic-scale/tools -p 'test_*.py'
+      - name: Check isolated workspace on its declared Rust version
+        run: |
+          cargo +1.90.0 fmt --manifest-path "$SCALE_MANIFEST" --all -- --check
+          cargo +1.90.0 clippy --locked --manifest-path "$SCALE_MANIFEST" --all-targets -- -D warnings
+          cargo +1.90.0 test --locked --release --manifest-path "$SCALE_MANIFEST"
+          cargo +1.90.0 build --locked --release --manifest-path "$SCALE_MANIFEST"
+      - name: Restore a tiny FP32 CPU run from a local backup fixture
+        run: python3 experiments/semantic-scale/verification/probe-orchestration-cpu.py

@@ -12,6 +12,22 @@ that cannot fit fails explicitly; it never silently switches models or hardware.
 A short 1B preflight is not a trained, capable language model, and no better
 learning/generalization from semantic annotations is established.
 
+## What is verified?
+
+| Path | Check | What a pass does not prove |
+| --- | --- | --- |
+| Public tokenizer | Byte-exact round trips and optional sidecar tests on the root Rust toolchain. | A quality or compression gain. |
+| Tiny CPU training | Bootstrap tests, notebook cell compilation and a real FP32 training/restore with a local directory as the backup. | CUDA kernels, real Drive/FUSE semantics or larger-model fit. |
+| L4 + Google Drive | **Not yet verified on a real runtime for this notebook.** | Do not treat 100M/1B presets or capacity estimates as performance results. |
+
+The [CPU workflow](../../.github/workflows/semantic-packs.yml) runs without
+secrets, datasets, a Drive mount or GPU allocation. For a live acceptance check,
+start with the tiny preset on an L4, capture the preflight result and a verified
+completed backup, then restore into a fresh runtime and confirm the optimizer
+and metric steps continue without gaps. Keep live logs and storage identifiers
+private. Use a larger preset only after checking storage and running its own
+preflight; a tiny pass is not a 1B test.
+
 ## Open the notebook
 
 [Open in Google Colab](https://colab.research.google.com/github/DasEtwa/PackTok/blob/feat/semantic-packs-v1/notebooks/PackTok_Semantic_Scale_Colab.ipynb)
