@@ -3,6 +3,7 @@ pub mod corpus;
 pub mod data;
 pub mod domains;
 pub mod extended;
+pub mod m8;
 pub mod model;
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 pub fn hash(bytes: &[u8]) -> String {
@@ -11,7 +12,7 @@ pub fn hash(bytes: &[u8]) -> String {
 }
 
 /// Flush a parent directory after publishing a file, propagating any failure.
-pub(crate) fn sync_directory(path: &std::path::Path) -> std::io::Result<()> {
+pub fn sync_directory(path: &std::path::Path) -> std::io::Result<()> {
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
