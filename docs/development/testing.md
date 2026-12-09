@@ -136,3 +136,15 @@ evidence are checked out byte-for-byte; `SHA256SUMS-v2.txt` can be checked from
 the repository root. The older `SHA256SUMS.txt` refers to the revision-1 script,
 not the current script; retrieve that script from commit `6138c06` when checking
 the historical pair.
+
+## Current corpus and recovery workspace
+
+
+CI pins the separate M5 workspace to Rust 1.99.0. The M6 recovery and M7/M8 corpus code is also tested with Rust 1.100.0. These are CPU checks; they do not train on a GPU:
+
+```sh
+cargo +1.100.0 test --locked --all-targets --manifest-path experiments/m5-gpu/Cargo.toml
+cargo +1.100.0 test --locked --all-targets --manifest-path experiments/m5-gpu/Cargo.toml --features checkpoint-ring
+```
+
+The frozen M5 test above remains opt-in; the synthetic checkpoint, interruption and corruption tests run in the default suite.

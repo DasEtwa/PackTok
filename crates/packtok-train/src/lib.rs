@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 
 mod factorized;
+mod incremental;
+pub use incremental::train_model_incremental;
 
 pub use factorized::reference as factorized_reference;
 pub use factorized::{
@@ -221,7 +223,29 @@ pub fn train_bpe_with_provenance(
     if provenance.total_bytes != expected_bytes || provenance.fnv1a64 != fnv1a64(corpus) {
         return Err(TrainingError::InvalidProvenance);
     }
-    let model = train_model(corpus, config)?;
+    flat_artifact(train_model(corpus, config)?, config, provenance)
+}
+
+/// Exact M1 merge semantics with an incremental index for a bounded byte sample.
+pub fn train_bpe_incremental(
+    corpus: &[u8],
+    config: BpeTrainingConfig,
+) -> Result<Artifact, TrainingError> {
+    let model = train_model_incremental(corpus, config)?;
+    let provenance = CorpusProvenance {
+        input: "memory".to_owned(),
+        files: Vec::new(),
+        total_bytes: u64::try_from(corpus.len()).map_err(|_| TrainingError::LengthOverflow)?,
+        fnv1a64: fnv1a64(corpus),
+    };
+    flat_artifact(model, config, &provenance)
+}
+
+fn flat_artifact(
+    model: FlatBpeModel,
+    config: BpeTrainingConfig,
+    provenance: &CorpusProvenance,
+) -> Result<Artifact, TrainingError> {
     let registry = PackRegistry::new(
         vec![
             PackDescriptor::new(FLAT_BPE_PACK_ID, "FLAT_BPE", model.vocabulary_size()),
