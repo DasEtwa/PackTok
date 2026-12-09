@@ -1,3 +1,7 @@
+mod sha256;
+pub mod v2;
+pub use sha256::CheckpointSha256;
+
 use crate::{
     Result, hash,
     model::{ModelConfig, Transformer},
@@ -6,7 +10,7 @@ use candle_core::{DType, Device, Tensor, Var, backprop::GradStore};
 use safetensors::tensor::serialize;
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     fs,
     io::Write,
     path::Path,
@@ -95,25 +99,66 @@ struct CheckpointMeta {
     schedule: AdamWConfig,
     state_sha256: String,
 }
+// An update rejected before mutation may be retried, but is not a publish boundary.
+// An error after mutation may leave partial state and requires a restore.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum UpdateState {
+    Complete,
+    Rejected,
+    Incomplete,
+}
+
 pub struct ResumableAdamW {
+    state: UpdateState,
     config: AdamWConfig,
     step: usize,
     first: BTreeMap<String, Tensor>,
     second: BTreeMap<String, Tensor>,
 }
+
+fn validate_named_vars(vars: &BTreeMap<String, Var>) -> Result<()> {
+    if vars.is_empty() {
+        return Err("optimizer needs at least one named parameter".into());
+    }
+    let mut ids = HashSet::with_capacity(vars.len());
+    for (name, var) in vars {
+        if name.is_empty() || var.elem_count() == 0 || var.dtype() != DType::F32 {
+            return Err(format!("invalid FP32 master parameter: {name}").into());
+        }
+        if !ids.insert(var.id()) {
+            return Err(format!("parameter alias registered twice: {name}").into());
+        }
+    }
+    Ok(())
+}
+
 impl ResumableAdamW {
     pub fn new(model: &Transformer, config: AdamWConfig) -> Result<Self> {
+        Self::allocate(&model.named_vars(), config)
+    }
+
+    /// One FP32 master variable per name. Tied weights must be registered once.
+    pub fn from_named_vars(vars: &BTreeMap<String, Var>, config: AdamWConfig) -> Result<Self> {
+        validate_named_vars(vars)?;
+        Self::allocate(vars, config)
+    }
+
+    fn allocate(vars: &BTreeMap<String, Var>, config: AdamWConfig) -> Result<Self> {
         config.validate()?;
         let mut first = BTreeMap::new();
         let mut second = BTreeMap::new();
-        for (name, var) in model.named_vars() {
+        for (name, var) in vars {
             first.insert(
                 name.clone(),
                 Tensor::zeros(var.shape(), var.dtype(), var.device())?,
             );
-            second.insert(name, Tensor::zeros(var.shape(), var.dtype(), var.device())?);
+            second.insert(
+                name.clone(),
+                Tensor::zeros(var.shape(), var.dtype(), var.device())?,
+            );
         }
         Ok(Self {
+            state: UpdateState::Complete,
             config,
             step: 0,
             first,
@@ -127,6 +172,51 @@ impl ResumableAdamW {
         &self.config
     }
     pub fn apply(&mut self, model: &Transformer, grads: &GradStore) -> Result<()> {
+        self.apply_with(&model.named_vars(), true, |_, var| grads.get(var))
+    }
+
+    /// Consume one complete optimizer update from accumulated FP32 gradients.
+    /// Callers validate finiteness and apply any clipping before entering this API.
+    pub fn apply_named(
+        &mut self,
+        vars: &BTreeMap<String, Var>,
+        grads: &BTreeMap<String, Tensor>,
+    ) -> Result<()> {
+        if self.state == UpdateState::Incomplete {
+            return Err("optimizer needs recovery after partial update".into());
+        }
+        self.state = UpdateState::Rejected;
+        validate_named_vars(vars)?;
+        if grads.len() != vars.len()
+            || self.first.len() != vars.len()
+            || self.second.len() != vars.len()
+        {
+            return Err("named optimizer tensor count mismatch".into());
+        }
+        for (name, var) in vars {
+            for map in [grads, &self.first, &self.second] {
+                let tensor = map.get(name).ok_or("named optimizer tensor missing")?;
+                if tensor.dims() != var.dims()
+                    || tensor.dtype() != var.dtype()
+                    || !tensor.device().same_device(var.device())
+                {
+                    return Err(format!("named optimizer tensor layout mismatch: {name}").into());
+                }
+            }
+        }
+        self.apply_with(vars, false, |name, _| grads.get(name))
+    }
+
+    fn apply_with<'a>(
+        &mut self,
+        vars: &BTreeMap<String, Var>,
+        stage_all: bool,
+        grad_for: impl Fn(&str, &Var) -> Option<&'a Tensor>,
+    ) -> Result<()> {
+        if self.state == UpdateState::Incomplete {
+            return Err("optimizer needs recovery after partial update".into());
+        }
+        self.state = UpdateState::Rejected;
         let next_step = self.step.checked_add(1).ok_or("optimizer step overflow")?;
         if next_step > self.config.total_steps {
             return Err("optimizer exceeds frozen schedule length".into());
@@ -134,10 +224,18 @@ impl ResumableAdamW {
         let lr = self.config.learning_rate_at(next_step);
         let bc1 = 1.0 / (1.0 - self.config.beta1.powi(i32::try_from(next_step)?));
         let bc2 = 1.0 / (1.0 - self.config.beta2.powi(i32::try_from(next_step)?));
-        for (name, var) in model.named_vars() {
-            let grad = grads.get(&var).ok_or("resumable AdamW missing gradient")?;
-            let m = self.first.get(&name).ok_or("missing first moment")?;
-            let v = self.second.get(&name).ok_or("missing second moment")?;
+        let mut staged = Vec::new();
+        let mut checks = Vec::new();
+        if !stage_all {
+            self.state = UpdateState::Incomplete;
+        }
+        for (name, var) in vars {
+            let grad = grad_for(name, var).ok_or("resumable AdamW missing gradient")?;
+            if grad.shape() != var.shape() || grad.dtype() != var.dtype() {
+                return Err("resumable AdamW gradient layout mismatch".into());
+            }
+            let m = self.first.get(name).ok_or("missing first moment")?;
+            let v = self.second.get(name).ok_or("missing second moment")?;
             let next_m = ((m * self.config.beta1)? + (grad * (1.0 - self.config.beta1))?)?;
             let next_v = ((v * self.config.beta2)? + (grad.sqr()? * (1.0 - self.config.beta2))?)?;
             let m_hat = &next_m * bc1;
@@ -145,11 +243,35 @@ impl ResumableAdamW {
             let decayed = var.as_tensor() * (1.0 - lr * self.config.weight_decay);
             let update = (m_hat / (v_hat?.sqrt()? + self.config.epsilon)?)? * lr;
             let next_weight = (decayed? - update?)?;
-            self.first.insert(name.clone(), next_m);
-            self.second.insert(name.clone(), next_v);
+            if !stage_all {
+                var.set(&next_weight)?;
+                self.first.insert(name.clone(), next_m.detach());
+                self.second.insert(name.clone(), next_v.detach());
+                continue;
+            }
+            // Validate squared norms in one device-to-host transfer before publishing any state.
+            // Zero gradients are valid; nonfinite gradients/results and FP32 norm overflow are not.
+            for tensor in [grad, &next_m, &next_v, &next_weight] {
+                checks.push(tensor.sqr()?.sum_all()?.reshape((1,))?);
+            }
+            staged.push((name, var, next_m, next_v, next_weight));
+        }
+        if stage_all
+            && Tensor::cat(&checks, 0)?
+                .to_vec1::<f32>()?
+                .iter()
+                .any(|v| !v.is_finite())
+        {
+            return Err("resumable AdamW nonfinite gradient or candidate state".into());
+        }
+        self.state = UpdateState::Incomplete;
+        for (name, var, next_m, next_v, next_weight) in staged {
             var.set(&next_weight)?;
+            self.first.insert(name.clone(), next_m.detach());
+            self.second.insert(name.clone(), next_v.detach());
         }
         self.step = next_step;
+        self.state = UpdateState::Complete;
         Ok(())
     }
 
@@ -162,7 +284,7 @@ impl ResumableAdamW {
         sample_cursor: u64,
         path: &Path,
     ) -> Result<()> {
-        if training_step != self.step || rng_state == 0 {
+        if self.state != UpdateState::Complete || training_step != self.step || rng_state == 0 {
             return Err("checkpoint cursor/optimizer state mismatch".into());
         }
         let model_vars = model.named_vars();
@@ -208,12 +330,13 @@ impl ResumableAdamW {
         let verified = fs::read(&temp)?;
         verify_image(&verified, model, identity, &self.config)?;
         fs::rename(&temp, path)?;
-        fs::File::open(parent)?.sync_all()?;
+        crate::sync_directory(parent)?;
         Ok(())
     }
     pub fn load_checkpoint(
         model: &mut Transformer,
         identity: &Identity,
+        expected_schedule: &AdamWConfig,
         path: &Path,
     ) -> Result<(Self, usize, u64, u64)> {
         let bytes = fs::read(path)?;
@@ -227,6 +350,7 @@ impl ResumableAdamW {
         if meta.format != 1
             || meta.model != model.config
             || &meta.identity != identity
+            || &meta.schedule != expected_schedule
             || meta.training_step != meta.optimizer_step
             || meta.rng_state == 0
         {
@@ -288,6 +412,7 @@ impl ResumableAdamW {
             var.set(&loaded[&format!("model.{name}")])?;
         }
         let opt = Self {
+            state: UpdateState::Complete,
             config: meta.schedule,
             step: meta.optimizer_step,
             first,
@@ -410,6 +535,141 @@ mod tests {
             seed: 19,
         }
     }
+    #[test]
+    fn review_corrupt_and_truncated_checkpoint_preserve_destination() -> Result<()> {
+        let source = Transformer::new(tiny_config(), 83, &Device::Cpu)?;
+        let optimizer = ResumableAdamW::new(&source, AdamWConfig::default())?;
+        let id = fixture_identity();
+        let path = std::env::temp_dir().join(format!(
+            "packtok-review-corrupt-{}.safetensors",
+            std::process::id()
+        ));
+        let _ = fs::remove_file(&path);
+        optimizer.save_checkpoint(&source, &id, 55, 0, 0, &path)?;
+        let intact = fs::read(&path)?;
+        let mut changed = intact.clone();
+        *changed.last_mut().unwrap() ^= 1;
+        let mut destination = Transformer::new(tiny_config(), 84, &Device::Cpu)?;
+        let before = crate::runner::init_hash(&destination)?;
+        for image in [intact[..intact.len() - 1].to_vec(), changed, vec![0; 16]] {
+            fs::write(&path, image)?;
+            assert!(
+                ResumableAdamW::load_checkpoint(&mut destination, &id, &optimizer.config, &path)
+                    .is_err()
+            );
+            assert_eq!(crate::runner::init_hash(&destination)?, before);
+        }
+        fs::remove_file(path)?;
+        Ok(())
+    }
+    #[test]
+    fn review_missing_late_gradient_does_not_partially_update() -> Result<()> {
+        let model = Transformer::new(tiny_config(), 71, &Device::Cpu)?;
+        let mut optimizer = ResumableAdamW::new(&model, AdamWConfig::default())?;
+        let before = tensor_hash(&model.named_vars(), &optimizer.first, &optimizer.second)?;
+        let vars = model.named_vars();
+        let mut terms = vars.values().take(vars.len() - 1).map(|v| v.sum_all());
+        let mut objective = terms.next().unwrap()?;
+        for term in terms {
+            objective = (objective + term?)?;
+        }
+        assert!(optimizer.apply(&model, &objective.backward()?).is_err());
+        assert_eq!(optimizer.step_count(), 0);
+        assert_eq!(
+            tensor_hash(&model.named_vars(), &optimizer.first, &optimizer.second)?,
+            before
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn review_nonfinite_gradient_is_rejected_without_mutation() -> Result<()> {
+        let model = Transformer::new(tiny_config(), 72, &Device::Cpu)?;
+        let mut optimizer = ResumableAdamW::new(&model, AdamWConfig::default())?;
+        let before = tensor_hash(&model.named_vars(), &optimizer.first, &optimizer.second)?;
+        let vars = model.named_vars();
+        let mut terms = vars.values().map(|v| v.sum_all());
+        let mut objective = terms.next().unwrap()?;
+        for term in terms {
+            objective = (objective + term?)?;
+        }
+        let grads = (objective * f64::INFINITY)?.backward()?;
+        assert!(optimizer.apply(&model, &grads).is_err());
+        assert_eq!(optimizer.step_count(), 0);
+        assert_eq!(
+            tensor_hash(&model.named_vars(), &optimizer.first, &optimizer.second)?,
+            before
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn review_checkpoint_schedule_mismatch_preserves_destination() -> Result<()> {
+        let source = Transformer::new(tiny_config(), 73, &Device::Cpu)?;
+        let optimizer = ResumableAdamW::new(&source, AdamWConfig::default())?;
+        let path = std::env::temp_dir().join(format!(
+            "packtok-review-schedule-{}.safetensors",
+            std::process::id()
+        ));
+        let _ = fs::remove_file(&path);
+        let id = fixture_identity();
+        optimizer.save_checkpoint(&source, &id, 33, 0, 0, &path)?;
+        let mut destination = Transformer::new(tiny_config(), 74, &Device::Cpu)?;
+        let before = crate::runner::init_hash(&destination)?;
+        for expected in [
+            AdamWConfig {
+                learning_rate: 0.001,
+                ..optimizer.config.clone()
+            },
+            AdamWConfig {
+                total_steps: 30_000,
+                ..optimizer.config.clone()
+            },
+            AdamWConfig {
+                warmup_steps: 200,
+                ..optimizer.config.clone()
+            },
+            AdamWConfig {
+                decay: "constant".into(),
+                ..optimizer.config.clone()
+            },
+        ] {
+            assert!(
+                ResumableAdamW::load_checkpoint(&mut destination, &id, &expected, &path).is_err()
+            );
+            assert_eq!(crate::runner::init_hash(&destination)?, before);
+        }
+        fs::remove_file(path)?;
+        Ok(())
+    }
+
+    #[test]
+    fn review_finite_gradient_overflow_is_atomic_and_zero_gradient_is_valid() -> Result<()> {
+        let model = Transformer::new(tiny_config(), 75, &Device::Cpu)?;
+        let mut optimizer = ResumableAdamW::new(&model, AdamWConfig::default())?;
+        let before = tensor_hash(&model.named_vars(), &optimizer.first, &optimizer.second)?;
+        let vars = model.named_vars();
+        let mut terms = vars.values().map(|v| v.sum_all());
+        let mut objective = terms.next().unwrap()?;
+        for term in terms {
+            objective = (objective + term?)?;
+        }
+        let mut grads = objective.backward()?;
+        for var in vars.values() {
+            grads.insert(var, (var.ones_like()? * 1e30)?);
+        }
+        assert!(optimizer.apply(&model, &grads).is_err());
+        assert_eq!(
+            tensor_hash(&model.named_vars(), &optimizer.first, &optimizer.second)?,
+            before
+        );
+        for var in vars.values() {
+            grads.insert(var, var.zeros_like()?);
+        }
+        optimizer.apply(&model, &grads)?;
+        assert_eq!(optimizer.step_count(), 1);
+        Ok(())
+    }
     fn updates(
         model: &Transformer,
         optimizer: &mut ResumableAdamW,
@@ -472,7 +732,7 @@ mod tests {
 
         let mut resumed = Transformer::new(tiny_config(), 999, &Device::Cpu)?;
         let (mut resumed_opt, step, sample_cursor, rng_state) =
-            ResumableAdamW::load_checkpoint(&mut resumed, &id, &path)?;
+            ResumableAdamW::load_checkpoint(&mut resumed, &id, &first_opt.config, &path)?;
         assert_eq!((step, sample_cursor), (2, 2));
         let mut resumed_rng = Rng::from_state(rng_state)?;
         updates(&resumed, &mut resumed_opt, &mut resumed_rng, 2, &mut cursor)?;
@@ -506,7 +766,9 @@ mod tests {
         let original = crate::runner::init_hash(&other)?;
         let mut bad = id.clone();
         bad.seed += 1;
-        assert!(ResumableAdamW::load_checkpoint(&mut other, &bad, &path).is_err());
+        assert!(
+            ResumableAdamW::load_checkpoint(&mut other, &bad, &optimizer.config, &path).is_err()
+        );
         assert_eq!(crate::runner::init_hash(&other)?, original);
         assert_ne!(before, crate::runner::init_hash(&other)?);
         let _ = fs::remove_file(path);
@@ -549,6 +811,27 @@ mod tests {
             crate::runner::init_hash(&custom_model)?,
             crate::runner::init_hash(&candle_model)?
         );
+        Ok(())
+    }
+
+    #[test]
+    fn transformer_load_accepts_resumable_checkpoint() -> Result<()> {
+        let model = Transformer::new(tiny_config(), 19, &Device::Cpu)?;
+        let optimizer = ResumableAdamW::new(&model, AdamWConfig::default())?;
+        let id = fixture_identity();
+        let path = std::env::temp_dir().join(format!(
+            "packtok-m5-load-resumable-{}.safetensors",
+            std::process::id()
+        ));
+        let _ = fs::remove_file(&path);
+        optimizer.save_checkpoint(&model, &id, 77, 0, 0, &path)?;
+        let input = Tensor::new(&[[1_u32, 2, 3, 4]], &Device::Cpu)?;
+        let expected = model.forward(&input)?.flatten_all()?.to_vec1::<f32>()?;
+        let mut loaded = Transformer::new(tiny_config(), 999, &Device::Cpu)?;
+        loaded.load(&path)?;
+        let actual = loaded.forward(&input)?.flatten_all()?.to_vec1::<f32>()?;
+        assert_eq!(actual, expected);
+        let _ = fs::remove_file(path);
         Ok(())
     }
 }
